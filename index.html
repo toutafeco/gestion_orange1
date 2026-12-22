@@ -143,6 +143,15 @@
   .admin-account-form{border-top:1px solid #edf2fb;padding-top:20px;margin-top:8px}
   .progress-bar{height:8px;border-radius:4px;background:#e8eef7;overflow:hidden;margin-top:4px}
   .progress-fill{height:100%;border-radius:4px;background:var(--blue);transition:.6s}
+  .note-card{border-top:4px solid var(--gold)}
+  .note-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+  .note-toolbar .card-title{margin:0}
+  .note-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  #syntheseNote{min-height:150px;line-height:1.6;resize:vertical}
+  #syntheseNote.listening{border-color:var(--red);box-shadow:0 0 0 3px rgba(192,57,43,.12)}
+  .note-status{font-size:.78rem;color:#777;min-height:18px;margin-top:8px}
+  .note-status.listening{color:var(--red);font-weight:600}
+  #noteMicBtn.listening{background:var(--red);color:#fff;border-color:var(--red)}
 
   /* ── PANEL UTILISATEURS (admin) ── */
   .users-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}
@@ -384,6 +393,17 @@
 <!-- ════════════════ SYNTHÈSE ════════════════ -->
 <div class="panel active" id="panel-synthese">
   <div class="kpis" id="kpiRow"></div>
+  <div class="card note-card">
+    <div class="note-toolbar">
+      <div class="card-title">📝 Bloc-notes — dépenses et réservations à venir</div>
+      <div class="note-actions">
+        <button class="btn btn-outline btn-sm" id="noteMicBtn" type="button" onclick="toggleNoteDictation()">🎤 Dicter</button>
+        <button class="btn btn-outline btn-sm" type="button" onclick="clearSyntheseNote()">Effacer</button>
+      </div>
+    </div>
+    <textarea id="syntheseNote" placeholder="Exemple : réviser 75 000 FCFA pour la réparation de la voiture, réservation Internet prévue le 30, caution Simon..." oninput="saveSyntheseNote()"></textarea>
+    <p class="note-status" id="noteStatus" aria-live="polite">Sauvegarde automatique locale</p>
+  </div>
   <div class="card">
     <div class="card-title">📅 Mouvement sur une période</div>
     <div class="period-controls">
@@ -419,10 +439,6 @@
       <div class="card-title">📤 Sorties par catégorie</div>
       <div id="synthSorties"></div>
     </div>
-  </div>
-  <div class="card" style="margin-top:0">
-    <div class="card-title">📶 Suivi Internet / Gnima</div>
-    <div id="synthGnima"></div>
   </div>
 </div>
 
@@ -1275,6 +1291,7 @@ function switchTab(name){
 // ════════════════ SYNTHÈSE ════════════════
 function renderSynthese(){
   const te=totalEntrees(), ts=totalSorties(), solde=te-ts;
+  loadSyntheseNote();
   // KPIs
   document.getElementById('kpiRow').innerHTML=`
     <div class="kpi"><div class="kpi-label">Total Entrées (Net)</div><div class="kpi-val">${fcfa(te)}</div></div>
@@ -1294,24 +1311,137 @@ function renderSynthese(){
   // Sorties par cat
   const cats=['Salaire','Internet','Électricité','Eau','Gaz','Travaux','Équipement','Ménage','Transfert','Voiture','Amende'];
   let hs='';
-  for(const c of cats){
-    const t=totalSortesCat(c);
-    if(t>0) hs+=`<div class="synth-row"><span class="lbl">${catBadge(c)}</span><span class="val red">${fcfa(t)}</span></div>`;
+  const sortedCats=cats
+    .map(c=>({cat:c,total:totalSortesCat(c)}))
+    .filter(item=>item.total>0)
+    .sort((a,b)=>b.total-a.total);
+  for(const item of sortedCats){
+    hs+=`<div class="synth-row"><span class="lbl">${catBadge(item.cat)}</span><span class="val red">${fcfa(item.total)}</span></div>`;
   }
   hs+=`<div class="synth-total" style="background:var(--green)"><span class="lbl">TOTAL SORTIES</span><span class="val">${fcfa(ts)}</span></div>`;
   document.getElementById('synthSorties').innerHTML=hs;
-  // Gnima
-  const tGnima=totalSortesCat('Salaire'), tNet=totalSortesCat('Internet');
-  const nbGnima=sorties.filter(s=>s.cat==='Salaire').length;
-  document.getElementById('synthGnima').innerHTML=`
-    <div class="synth-row"><span class="lbl">🧹 Total salaires Gnima versés</span><span class="val">${fcfa(tGnima)}</span></div>
-    <div class="synth-row"><span class="lbl">📅 Nb lignes salaire enregistrées</span><span class="val">${nbGnima} mois</span></div>
-    <div class="synth-row"><span class="lbl">💰 Salaire mensuel (fixe)</span><span class="val">60 000 FCFA</span></div>
-    <div class="synth-row"><span class="lbl">📶 Total Internet/Wifi payé</span><span class="val">${fcfa(tNet)}</span></div>
-    <div class="synth-row"><span class="lbl">📡 Abonnement mensuel Wifi</span><span class="val">14 900 FCFA</span></div>
-    <div class="synth-row"><span class="lbl">💵 Solde après caution Simon</span><span class="val ${solde-250000>=0?'green':'red'}">${fcfa(solde-250000)}</span></div>
-  `;
   renderPeriodMovement();
+}
+
+let syntheseNoteRecognition=null;
+let syntheseNoteListening=false;
+
+function loadSyntheseNote(){
+  const note=document.getElementById('syntheseNote');
+  if(!note || syntheseNoteListening) return;
+  note.value=localStorage.getItem('emm_synthese_note')||'';
+}
+
+function saveSyntheseNote(){
+  const note=document.getElementById('syntheseNote');
+  const status=document.getElementById('noteStatus');
+  if(!note || !status) return;
+  localStorage.setItem('emm_synthese_note',note.value);
+  status.textContent='✓ Sauvegardé automatiquement';
+  status.classList.remove('listening');
+}
+
+function clearSyntheseNote(){
+  const note=document.getElementById('syntheseNote');
+  if(!note || !note.value) return;
+  if(!confirm('Effacer tout le contenu du bloc-notes ?')) return;
+  note.value='';
+  saveSyntheseNote();
+  document.getElementById('noteStatus').textContent='Bloc-notes effacé';
+  note.focus();
+}
+
+function stopNoteDictation(){
+  syntheseNoteListening=false;
+  const note=document.getElementById('syntheseNote');
+  const mic=document.getElementById('noteMicBtn');
+  const status=document.getElementById('noteStatus');
+  if(note) note.classList.remove('listening');
+  if(mic){
+    mic.classList.remove('listening');
+    mic.textContent='🎤 Dicter';
+  }
+  if(status){
+    status.classList.remove('listening');
+    status.textContent='✓ Sauvegardé automatiquement';
+  }
+}
+
+function toggleNoteDictation(){
+  if(syntheseNoteListening){
+    syntheseNoteRecognition?.stop();
+    stopNoteDictation();
+    return;
+  }
+
+  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SpeechRecognition){
+    showToast('La dictée vocale n’est pas prise en charge par ce navigateur',true);
+    return;
+  }
+
+  syntheseNoteRecognition=new SpeechRecognition();
+  syntheseNoteRecognition.lang='fr-FR';
+  syntheseNoteRecognition.continuous=true;
+  syntheseNoteRecognition.interimResults=true;
+
+  const note=document.getElementById('syntheseNote');
+  const mic=document.getElementById('noteMicBtn');
+  const status=document.getElementById('noteStatus');
+  let finalText='';
+
+  syntheseNoteRecognition.onstart=()=>{
+    syntheseNoteListening=true;
+    note.classList.add('listening');
+    mic.classList.add('listening');
+    mic.textContent='⏹ Arrêter';
+    status.textContent='🎙 Écoute en cours — parlez maintenant';
+    status.classList.add('listening');
+  };
+
+  syntheseNoteRecognition.onresult=(event)=>{
+    let interim='';
+    for(let i=event.resultIndex;i<event.results.length;i++){
+      const text=event.results[i][0].transcript;
+      if(event.results[i].isFinal) finalText+=text;
+      else interim+=text;
+    }
+    if(finalText){
+      const separator=note.value && !/[ \n]$/.test(note.value)?' ':'';
+      note.value+=separator+finalText.trim();
+      finalText='';
+      saveSyntheseNote();
+      status.textContent='🎙 Écoute en cours — parlez maintenant';
+      status.classList.add('listening');
+    }
+    if(interim){
+      note.setAttribute('data-interim',interim);
+    } else {
+      note.removeAttribute('data-interim');
+    }
+  };
+
+  syntheseNoteRecognition.onerror=(event)=>{
+    const messages={
+      'not-allowed':'Microphone refusé. Autorisez son accès dans le navigateur.',
+      'audio-capture':'Aucun microphone disponible.',
+      'no-speech':'Aucune voix détectée.'
+    };
+    const message=messages[event.error]||'Impossible de démarrer la dictée vocale.';
+    stopNoteDictation();
+    showToast(message,true);
+  };
+
+  syntheseNoteRecognition.onend=()=>{
+    stopNoteDictation();
+  };
+
+  try{
+    syntheseNoteRecognition.start();
+  }catch(error){
+    stopNoteDictation();
+    showToast('Impossible de démarrer la dictée vocale',true);
+  }
 }
 
 function resetPeriodMovement(){
