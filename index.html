@@ -138,6 +138,9 @@
   .activity-notice{font-size:.84rem;color:#666;margin:-6px 0 16px}
   .activity-table-wrap{max-height:65vh;overflow:auto}
   .activity-table-wrap thead{position:sticky;top:0;z-index:1}
+  .admin-password-gate{max-width:520px;margin:0 auto 20px}
+  .admin-password-gate .form-grid{margin-bottom:14px}
+  .admin-account-form{border-top:1px solid #edf2fb;padding-top:20px;margin-top:8px}
   .progress-bar{height:8px;border-radius:4px;background:#e8eef7;overflow:hidden;margin-top:4px}
   .progress-fill{height:100%;border-radius:4px;background:var(--blue);transition:.6s}
 
@@ -425,8 +428,53 @@
 
 <div class="panel" id="panel-adminActivity">
   <div class="card">
+    <div class="admin-password-gate" id="adminPasswordGate"></div>
+    <div id="adminProtectedContent" hidden>
+      <div class="card-title">👤 Créer un compte et attribuer un rôle</div>
+      <p class="activity-notice">Le mot de passe du compte sera utilisé pour se connecter. L’enregistrement du compte et de son rôle nécessite l’autorisation Firestore.</p>
+      <div class="admin-account-form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="managedUserName">Nom affiché</label>
+            <input id="managedUserName" type="text" autocomplete="name" placeholder="Nom de la personne">
+          </div>
+          <div class="form-group">
+            <label for="managedUserPseudo">Pseudo de connexion</label>
+            <input id="managedUserPseudo" type="text" autocomplete="off" placeholder="Ex. utilisateur1">
+          </div>
+          <div class="form-group">
+            <label for="managedUserPassword">Mot de passe temporaire</label>
+            <input id="managedUserPassword" type="password" autocomplete="new-password" minlength="8" placeholder="8 caractères minimum">
+          </div>
+          <div class="form-group">
+            <label for="managedUserRole">Rôle</label>
+            <select id="managedUserRole" onchange="toggleManagedUserHousing()">
+              <option value="locataire">Locataire</option>
+              <option value="gestionnaire">Gestionnaire</option>
+              <option value="proprio">Propriétaire</option>
+              <option value="admin">Administrateur</option>
+            </select>
+          </div>
+          <div class="form-group" id="managedUserHousingGroup">
+            <label for="managedUserHousing">Logement du locataire</label>
+            <select id="managedUserHousing">
+              <option value="RDC">RDC</option>
+              <option value="1er Étage">1er Étage</option>
+              <option value="2ème Étage">2ème Étage</option>
+              <option value="Sicap Mbao">Sicap Mbao</option>
+            </select>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" onclick="createManagedUser()">➕ Créer le compte</button>
+        </div>
+        <p class="period-message" id="managedUserStatus" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+  <div class="card" id="adminActivityCard" hidden>
     <div class="card-title">🔐 Activité des utilisateurs</div>
-    <p class="activity-notice">Réservé au compte administrateur. Les connexions et actions sont enregistrées avec la date, l’heure et le pays estimé à partir de l’adresse IP.</p>
+    <p class="activity-notice">Les connexions et actions sont enregistrées avec la date, l’heure et le pays estimé à partir de l’adresse IP.</p>
     <div class="kpis" id="activityKpis"></div>
     <div class="btn-row" style="margin-bottom:16px">
       <button class="btn btn-outline" type="button" onclick="loadAdminActivity()">↻ Actualiser l’historique</button>
@@ -1218,7 +1266,10 @@ function switchTab(name){
   if(name==='entrees') renderEntrees();
   if(name==='sorties') renderSorties();
   if(name==='exporter') renderExport();
-  if(name==='adminActivity') loadAdminActivity();
+  if(name==='adminActivity'){
+    renderAdminPanel();
+    if(adminPanelUnlocked) loadAdminActivity();
+  }
 }
 
 // ════════════════ SYNTHÈSE ════════════════
@@ -2128,6 +2179,7 @@ const ROLE_EMOJIS = {admin:'🟡',proprio:'🔵',gestionnaire:'🟣',locataire:'
 let currentUser = null;
 let sessionCountry = 'Inconnu';
 let activitySearchTimers = new WeakMap();
+let adminPanelUnlocked = false;
 
 function addJournalEntry(action){
   if(!currentUser) return;
@@ -2140,10 +2192,183 @@ function applyRoleUI(){
   if(!currentUser) return;
   const r = currentUser.role;
   document.getElementById('adminActivityTab').style.display=r==='admin'?'block':'none';
+  document.getElementById('adminActivityCard').hidden=r!=='admin';
   const canWrite=(r==='admin'||r==='proprio'||r==='gestionnaire');
   document.querySelectorAll('#panel-entrees .card:first-child,#panel-sorties .card:first-child')
     .forEach(c=>c.style.display=canWrite?'':'none');
   renderSynthese(); renderEntrees(); renderSorties();
+}
+
+function renderAdminPanel(){
+  const gate=document.getElementById('adminPasswordGate');
+  const content=document.getElementById('adminProtectedContent');
+  const activity=document.getElementById('adminActivityCard');
+  const isAdmin=currentUser?.role==='admin';
+  content.hidden=!isAdmin||!adminPanelUnlocked;
+  activity.hidden=!isAdmin||!adminPanelUnlocked;
+  if(!isAdmin){
+    gate.innerHTML='<p class="period-message">Accès réservé à l’administrateur.</p>';
+    return;
+  }
+  if(adminPanelUnlocked){
+    gate.innerHTML=`<div class="period-message">🔓 Espace administrateur déverrouillé pour cette session.
+      <button class="btn btn-outline btn-sm" type="button" onclick="lockAdminPanel()">Verrouiller</button></div>`;
+    return;
+  }
+  let hasPassword=false;
+  try{ hasPassword=Boolean(localStorage.getItem('emm_admin_panel_password')); }
+  catch(error){ console.error('Lecture du verrou administrateur impossible',error); }
+  gate.innerHTML=hasPassword?`
+    <h3 class="card-title">🔐 Mot de passe administrateur</h3>
+    <p class="activity-notice">Saisissez le mot de passe local créé pour déverrouiller cet espace.</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="adminPanelPassword">Mot de passe</label>
+        <input id="adminPanelPassword" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')unlockAdminPanel()">
+      </div>
+    </div>
+    <div class="btn-row"><button class="btn btn-primary" type="button" onclick="unlockAdminPanel()">Déverrouiller</button></div>
+    <p class="period-message error" id="adminPasswordStatus" aria-live="polite"></p>
+  `:`
+    <h3 class="card-title">🔐 Créer le mot de passe administrateur</h3>
+    <p class="activity-notice">Créez un mot de passe pour verrouiller l’affichage de l’espace sur ce navigateur. Ce verrou local ne remplace pas les règles de sécurité Firebase.</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="adminPanelPassword">Nouveau mot de passe (8 caractères minimum)</label>
+        <input id="adminPanelPassword" type="password" autocomplete="new-password">
+      </div>
+      <div class="form-group">
+        <label for="adminPanelPasswordConfirm">Confirmer le mot de passe</label>
+        <input id="adminPanelPasswordConfirm" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')createAdminPanelPassword()">
+      </div>
+    </div>
+    <div class="btn-row"><button class="btn btn-primary" type="button" onclick="createAdminPanelPassword()">Créer et déverrouiller</button></div>
+    <p class="period-message error" id="adminPasswordStatus" aria-live="polite"></p>
+  `;
+}
+
+async function hashAdminPanelPassword(password,salt){
+  if(!window.crypto?.subtle) throw new Error('Le navigateur ne permet pas de protéger ce mot de passe. Ouvrez l’application en HTTPS.');
+  const saltBytes=salt?Uint8Array.from(atob(salt),character=>character.charCodeAt(0)):crypto.getRandomValues(new Uint8Array(16));
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:saltBytes,iterations:210000,hash:'SHA-256'},key,256);
+  return {
+    salt:btoa(String.fromCharCode(...saltBytes)),
+    hash:Array.from(new Uint8Array(bits),byte=>byte.toString(16).padStart(2,'0')).join('')
+  };
+}
+
+async function createAdminPanelPassword(){
+  if(currentUser?.role!=='admin') return;
+  const password=document.getElementById('adminPanelPassword').value;
+  const confirmation=document.getElementById('adminPanelPasswordConfirm').value;
+  const status=document.getElementById('adminPasswordStatus');
+  if(password.length<8){status.textContent='Choisissez un mot de passe d’au moins 8 caractères.';return;}
+  if(password!==confirmation){status.textContent='Les mots de passe ne correspondent pas.';return;}
+  try{
+    const stored=await hashAdminPanelPassword(password);
+    localStorage.setItem('emm_admin_panel_password',JSON.stringify(stored));
+    adminPanelUnlocked=true;
+    renderAdminPanel();
+    loadAdminActivity();
+  }catch(error){
+    console.error('Création du mot de passe administrateur impossible',error);
+    status.textContent=error.message||'Impossible de sauvegarder le mot de passe sur ce navigateur.';
+  }
+}
+
+async function unlockAdminPanel(){
+  if(currentUser?.role!=='admin') return;
+  const status=document.getElementById('adminPasswordStatus');
+  try{
+    const stored=JSON.parse(localStorage.getItem('emm_admin_panel_password')||'null');
+    if(!stored?.salt||!stored?.hash){renderAdminPanel();return;}
+    const candidate=await hashAdminPanelPassword(document.getElementById('adminPanelPassword').value,stored.salt);
+    if(candidate.hash!==stored.hash){status.textContent='Mot de passe incorrect.';return;}
+    adminPanelUnlocked=true;
+    renderAdminPanel();
+    loadAdminActivity();
+  }catch(error){
+    console.error('Déverrouillage administrateur impossible',error);
+    if(status) status.textContent=error.message||'Impossible de vérifier le mot de passe.';
+  }
+}
+
+function lockAdminPanel(){
+  adminPanelUnlocked=false;
+  renderAdminPanel();
+}
+
+function toggleManagedUserHousing(){
+  document.getElementById('managedUserHousingGroup').hidden=
+    document.getElementById('managedUserRole').value!=='locataire';
+}
+
+async function createManagedUser(){
+  const status=document.getElementById('managedUserStatus');
+  if(currentUser?.role!=='admin'||!adminPanelUnlocked){
+    status.textContent='Déverrouillez l’espace avec un compte administrateur.';
+    return;
+  }
+  if(!FIREBASE_ENABLED||!dbRemote){
+    status.textContent='Firebase est indisponible : impossible de créer le compte.';
+    return;
+  }
+  const name=document.getElementById('managedUserName').value.trim();
+  const pseudo=document.getElementById('managedUserPseudo').value.trim();
+  const password=document.getElementById('managedUserPassword').value;
+  const role=document.getElementById('managedUserRole').value;
+  const housing=document.getElementById('managedUserHousing').value;
+  if(!name||!/^[a-zA-Z0-9._-]{3,30}$/.test(pseudo)||password.length<8){
+    status.textContent='Saisissez un nom, un pseudo valide (3 à 30 caractères) et un mot de passe d’au moins 8 caractères.';
+    return;
+  }
+  if(!['admin','proprio','gestionnaire','locataire'].includes(role)){
+    status.textContent='Le rôle sélectionné n’est pas valide.';
+    return;
+  }
+  status.textContent='Création du compte…';
+  let managedAuth=null,createdUser=null;
+  try{
+    const managedApp=firebase.apps.find(app=>app.name==='user-management')
+      ||firebase.initializeApp(FIREBASE_CONFIG,'user-management');
+    managedAuth=firebase.auth(managedApp);
+    const credential=await managedAuth.createUserWithEmailAndPassword(pseudoToEmail(pseudo),password);
+    createdUser=credential.user;
+    await dbRemote.collection('users').doc(createdUser.uid).set({
+      nom:name,
+      role,
+      logement:role==='locataire'?housing:'',
+      email:createdUser.email,
+      createdBy:currentUser.id,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp()
+    });
+    await managedAuth.signOut();
+    document.getElementById('managedUserName').value='';
+    document.getElementById('managedUserPseudo').value='';
+    document.getElementById('managedUserPassword').value='';
+    status.textContent=`Compte « ${name} » créé avec le rôle « ${ROLE_LABELS[role]} ».`;
+    await recordActivity(`Création du compte ${pseudo} avec le rôle ${ROLE_LABELS[role]}`);
+  }catch(error){
+    let cleanupFailed=false;
+    if(createdUser){
+      try{await createdUser.delete();}
+      catch(cleanupError){
+        cleanupFailed=true;
+        console.error('Nettoyage du compte Firebase incomplet',cleanupError);
+      }
+      if(managedAuth) await managedAuth.signOut().catch(cleanupError=>console.error('Déconnexion du compte temporaire impossible',cleanupError));
+    }
+    console.error('Création de compte impossible',error);
+    const messages={
+      'auth/email-already-in-use':'Ce pseudo existe déjà.',
+      'auth/weak-password':'Le mot de passe du compte est trop faible.',
+      'permission-denied':'Firestore refuse la création du profil. Les règles Firebase doivent autoriser cette action pour l’administrateur.'
+    };
+    status.textContent=cleanupFailed
+      ? 'Le compte d’authentification existe, mais son profil n’a pas été créé et le nettoyage a échoué. Vérifiez Firebase Authentication avant de réessayer.'
+      : messages[error.code]||error.message||'Impossible de créer le compte.';
+  }
 }
 
 function filterByRole(data, isEntree){
@@ -2220,7 +2445,7 @@ async function recordActivity(action){
 async function loadAdminActivity(){
   const rowsEl=document.getElementById('activityRows');
   const status=document.getElementById('activityStatus');
-  if(currentUser?.role!=='admin'||!FIREBASE_ENABLED){
+  if(currentUser?.role!=='admin'||!adminPanelUnlocked||!FIREBASE_ENABLED){
     status.textContent='Accès réservé à un administrateur connecté à Firebase.';
     rowsEl.innerHTML='<tr><td colspan="5" class="no-data">Accès non autorisé</td></tr>';
     return;
@@ -2267,7 +2492,7 @@ function trackUserActivity(){
     const control=event.target.closest('button,a,[role="button"]');
     if(!control) return;
     const handler=control.getAttribute('onclick')||'';
-    if(/^(addEntree|addSortie|delEntree|delSortie|saveEditEntree|saveEditSortie|exportCSV|exportAll|importJSON)\(/.test(handler)) return;
+    if(/^(addEntree|addSortie|delEntree|delSortie|saveEditEntree|saveEditSortie|exportCSV|exportAll|importJSON|createManagedUser)\(/.test(handler)) return;
     const label=(control.getAttribute('aria-label')||control.title||control.innerText||control.textContent||'Action')
       .replace(/\s+/g,' ').trim().slice(0,100);
     recordActivity(`Action : ${label||'Action'}`);
