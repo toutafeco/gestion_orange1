@@ -1267,8 +1267,8 @@ function switchTab(name){
   if(name==='sorties') renderSorties();
   if(name==='exporter') renderExport();
   if(name==='adminActivity'){
+    adminPanelUnlocked=false;
     renderAdminPanel();
-    if(adminPanelUnlocked) loadAdminActivity();
   }
 }
 
