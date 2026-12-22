@@ -2156,15 +2156,19 @@ function filterByRole(data, isEntree){
 
 async function startApp(){
   const profile=await readRemoteUserProfile(firebaseUser?.uid);
-  const role=profile?.role;
-  if(!profile || !['admin','proprio','gestionnaire','locataire'].includes(role)){
+  const isPrimaryAdmin=firebaseUser?.email?.toLowerCase()===pseudoToEmail('Toutafeco');
+  if(profile && !['admin','proprio','gestionnaire','locataire'].includes(profile.role)){
     throw new Error('Profil utilisateur absent ou rôle invalide. Demandez à l’administrateur de vérifier votre profil.');
   }
+  if(!profile&&!isPrimaryAdmin){
+    throw new Error('Profil utilisateur absent ou rôle invalide. Demandez à l’administrateur de vérifier votre profil.');
+  }
+  const role=profile?.role||(isPrimaryAdmin?'admin':null);
   currentUser={
     id:firebaseUser.uid,
-    nom:profile.nom||profile.name||firebaseUser.email||'Utilisateur',
+    nom:profile?.nom||profile?.name||firebaseUser.email||'Utilisateur',
     role,
-    logement:profile.logement||''
+    logement:profile?.logement||''
   };
   sessionCountry=await getCurrentCountry();
   await loadData();
