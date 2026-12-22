@@ -28,6 +28,7 @@
   .tab{padding:12px 24px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:500;font-size:.9rem;color:#666;transition:.2s;border:none;background:none}
   .tab.active{background:var(--navy);color:#fff;font-weight:600}
   .tab:hover:not(.active){background:var(--blue-lt);color:var(--navy)}
+  .tab.admin-only{display:none}
 
   /* ── Main layout ── */
   main{padding:32px 40px;max-width:1400px;margin:0 auto}
@@ -129,10 +130,14 @@
   .synth-total .val{font-size:1.2rem;font-weight:700}
   .period-controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:16px}
   .period-controls .form-group{min-width:190px}
+  .period-controls .period-search{flex:1;min-width:240px}
   .period-message{font-size:.85rem;color:#666;margin-bottom:14px}
   .period-message.error{color:var(--red);font-weight:600}
   .period-table-wrap{max-height:420px;overflow:auto}
   .period-table-wrap thead{position:sticky;top:0;z-index:1}
+  .activity-notice{font-size:.84rem;color:#666;margin:-6px 0 16px}
+  .activity-table-wrap{max-height:65vh;overflow:auto}
+  .activity-table-wrap thead{position:sticky;top:0;z-index:1}
   .progress-bar{height:8px;border-radius:4px;background:#e8eef7;overflow:hidden;margin-top:4px}
   .progress-fill{height:100%;border-radius:4px;background:var(--blue);transition:.6s}
 
@@ -232,6 +237,12 @@
   .login-field{margin-bottom:16px}
   .login-field label{display:block;margin-bottom:6px}
   .login-field input{width:100%;padding:12px 14px}
+  .login-password{position:relative}
+  .login-password input{padding-right:76px}
+  .login-password-toggle{position:absolute;right:9px;top:50%;transform:translateY(-50%);
+    border:0;background:transparent;color:var(--blue);font:600 .82rem 'DM Sans',sans-serif;
+    cursor:pointer;padding:7px}
+  .login-password-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:4px}
   .login-btn{width:100%;padding:13px;border:0;border-radius:8px;background:var(--navy);color:#fff;
     font-weight:700;font-size:.95rem;cursor:pointer}
   .login-error{display:none;background:#FDEDEC;color:var(--red);border:1px solid var(--red);
@@ -362,6 +373,7 @@
   <button class="tab" onclick="switchTab('entrees')">📥 Entrées</button>
   <button class="tab" onclick="switchTab('sorties')">📤 Sorties</button>
   <button class="tab" onclick="switchTab('exporter')">📋 Exporter CSV</button>
+  <button class="tab admin-only" id="adminActivityTab" onclick="switchTab('adminActivity')">🔐 Espace administrateur</button>
 </div>
 
 <main>
@@ -379,6 +391,10 @@
       <div class="form-group">
         <label for="periodEnd">Date de fin</label>
         <input type="date" id="periodEnd" onchange="renderPeriodMovement()">
+      </div>
+      <div class="form-group period-search">
+        <label for="periodSearch">Rechercher un mot</label>
+        <input type="search" id="periodSearch" placeholder="Désignation, catégorie, logement, note…" oninput="renderPeriodMovement()">
       </div>
       <button class="btn btn-outline" type="button" onclick="resetPeriodMovement()">Toute la période</button>
     </div>
@@ -404,6 +420,24 @@
   <div class="card" style="margin-top:0">
     <div class="card-title">📶 Suivi Internet / Gnima</div>
     <div id="synthGnima"></div>
+  </div>
+</div>
+
+<div class="panel" id="panel-adminActivity">
+  <div class="card">
+    <div class="card-title">🔐 Activité des utilisateurs</div>
+    <p class="activity-notice">Réservé au compte administrateur. Les connexions et actions sont enregistrées avec la date, l’heure et le pays estimé à partir de l’adresse IP.</p>
+    <div class="kpis" id="activityKpis"></div>
+    <div class="btn-row" style="margin-bottom:16px">
+      <button class="btn btn-outline" type="button" onclick="loadAdminActivity()">↻ Actualiser l’historique</button>
+    </div>
+    <p class="period-message" id="activityStatus" aria-live="polite"></p>
+    <div class="tbl-wrap activity-table-wrap">
+      <table>
+        <thead><tr><th>Date et heure</th><th>Utilisateur</th><th>Rôle</th><th>Pays</th><th>Action</th></tr></thead>
+        <tbody id="activityRows"><tr><td colspan="5" class="no-data">Chargement…</td></tr></tbody>
+      </table>
+    </div>
   </div>
 </div>
 
@@ -826,6 +860,30 @@
 
 <div id="toast">✅ Enregistré !</div>
 
+<div id="loginScreen">
+  <div class="login-card">
+    <h2>Gestion Immeuble</h2>
+    <p>Connectez-vous avec votre pseudo</p>
+    <p class="activity-notice">Les connexions et actions dans l’application sont enregistrées avec l’heure et le pays estimé.</p>
+    <div class="login-error" id="loginError"></div>
+    <div class="login-field">
+      <label for="loginPseudo">Pseudo</label>
+      <input type="text" id="loginPseudo" placeholder="Votre pseudo" autocomplete="username"
+        onkeydown="if(event.key==='Enter')doLogin()">
+    </div>
+    <div class="login-field">
+      <label for="loginPass">Mot de passe</label>
+      <div class="login-password">
+        <input type="password" id="loginPass" placeholder="Votre mot de passe" autocomplete="current-password"
+          onkeydown="if(event.key==='Enter')doLogin()">
+        <button class="login-password-toggle" id="loginPasswordToggle" type="button" aria-label="Afficher le mot de passe"
+          aria-pressed="false" onclick="toggleLoginPassword()">Voir</button>
+      </div>
+    </div>
+    <button class="login-btn" onclick="doLogin()">Se connecter</button>
+  </div>
+</div>
+
 <script>
 // ════════════════════════════════════════════
 // DONNÉES INITIALES (historique complet)
@@ -1152,6 +1210,7 @@ function catBadge(c){
 
 // ════════════════ TABS ════════════════
 function switchTab(name){
+  if(name==='adminActivity' && currentUser?.role!=='admin') return;
   document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
   document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
   event.target.classList.add('active');
@@ -1160,6 +1219,7 @@ function switchTab(name){
   if(name==='entrees') renderEntrees();
   if(name==='sorties') renderSorties();
   if(name==='exporter') renderExport();
+  if(name==='adminActivity') loadAdminActivity();
 }
 
 // ════════════════ SYNTHÈSE ════════════════
@@ -1220,7 +1280,7 @@ function renderPeriodMovement(){
     message.textContent='La date de début doit être antérieure ou égale à la date de fin.';
     message.classList.add('error');
     summary.innerHTML='';
-    table.innerHTML='<tr><td colspan="5" class="no-data">Corrigez la période sélectionnée</td></tr>';
+    table.innerHTML='<tr><td colspan="6" class="no-data">Corrigez la période sélectionnée</td></tr>';
     return;
   }
   message.classList.remove('error');
@@ -1228,7 +1288,7 @@ function renderPeriodMovement(){
   const inPeriod=date=>date
     ? (!start||date>=start)&&(!end||date<=end)
     : !hasPeriod;
-  const movements=[
+  const periodMovements=[
     ...filterByRole(entrees,true)
       .filter(e=>inPeriod(e.date))
       .map(e=>({date:e.date,type:'Entrée',designation:e.desig||'—',detail:e.log||'—',note:e.notes||'',amount:calcNet(e)})),
@@ -1236,13 +1296,19 @@ function renderPeriodMovement(){
       .filter(s=>inPeriod(s.date))
       .map(s=>({date:s.date,type:'Sortie',designation:s.desig||'—',detail:s.cat||'—',note:s.notes||'',amount:calcTotal(s)}))
   ].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const search=document.getElementById('periodSearch').value.trim().toLocaleLowerCase('fr');
+  const movements=search
+    ? periodMovements.filter(m=>[m.date||'',m.type,m.designation,m.detail,m.note,String(m.amount)].join(' ').toLocaleLowerCase('fr').includes(search))
+    : periodMovements;
   const income=movements.filter(m=>m.type==='Entrée').reduce((total,m)=>total+m.amount,0);
   const expenses=movements.filter(m=>m.type==='Sortie').reduce((total,m)=>total+m.amount,0);
   const balance=income-expenses;
   const rangeLabel=start||end
     ? `Période sélectionnée : ${start?fdate(start):'sans date de début'} au ${end?fdate(end):'sans date de fin'} (dates incluses).`
     : 'Toute la période — les mouvements sans date sont inclus.';
-  message.textContent=rangeLabel;
+  message.textContent=search
+    ? `${rangeLabel} ${movements.length} mouvement(s) trouvé(s) sur ${periodMovements.length}.`
+    : rangeLabel;
   summary.innerHTML=`
     <div class="kpi green"><div class="kpi-label">Entrées nettes (${movements.filter(m=>m.type==='Entrée').length})</div><div class="kpi-val">${fcfa(income)}</div></div>
     <div class="kpi red"><div class="kpi-label">Sorties (${movements.filter(m=>m.type==='Sortie').length})</div><div class="kpi-val">${fcfa(expenses)}</div></div>
@@ -1355,6 +1421,7 @@ async function addEntree(){
   sortEntreesByDate();
   if(FIREBASE_ENABLED) await writeRemoteItem('entrees',e);
   saveAndRefresh();
+  await recordActivity(`Ajout d’une entrée #${e.id} (${e.log})`);
   clearEntreeForm(); showToast('✅ Entrée ajoutée — Net : '+fcfa(calcNet(e)));
 }
 
@@ -1363,6 +1430,7 @@ async function delEntree(id){
   const entree = entrees.find(e=>e.id===id);
   if(FIREBASE_ENABLED) await deleteRemoteItem('entrees',entree?.id || id);
   entrees=entrees.filter(e=>e.id!==id); saveAndRefresh();
+  await recordActivity(`Suppression de l’entrée #${id}`);
   showToast('🗑️ Entrée supprimée');
 }
 
@@ -1456,6 +1524,7 @@ async function addSortie(){
   sortSortiesByDate();
   if(FIREBASE_ENABLED) await writeRemoteItem('sorties',s);
   saveAndRefresh();
+  await recordActivity(`Ajout d’une sortie #${s.id} (${s.cat})`);
   clearSortieForm(); showToast('✅ Dépense ajoutée — Total : '+fcfa(calcTotal(s)));
 }
 
@@ -1463,6 +1532,7 @@ async function delSortie(id){
   if(!confirm('Supprimer cette dépense ?')) return;
   if(FIREBASE_ENABLED) await deleteRemoteItem('sorties',id);
   sorties=sorties.filter(s=>s.id!==id); saveAndRefresh();
+  await recordActivity(`Suppression de la sortie #${id}`);
   showToast('🗑️ Dépense supprimée');
 }
 
@@ -1851,6 +1921,7 @@ function exportCSV(type){
   const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   a.download=`gestion_${type}_${new Date().toISOString().slice(0,10)}.csv`; a.click();
+  recordActivity(`Export CSV ${type}`);
   showToast('⬇️ CSV téléchargé');
 }
 
@@ -1859,6 +1930,7 @@ function exportAll(){
   const blob=new Blob([JSON.stringify(d,null,2)],{type:'application/json'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
   a.download=`gestion_immeuble_emmanuel_${new Date().toISOString().slice(0,10)}.json`; a.click();
+  recordActivity('Export complet JSON');
   showToast('⬇️ JSON exporté');
 }
 
@@ -1875,7 +1947,9 @@ function loadJSON(e){
         nextSid=Math.max(...sorties.map(s=>s.id))+1;
         sortEntreesByDate();
         sortSortiesByDate();
-        saveAndRefresh(); showToast('📂 Données importées avec succès !');
+        saveAndRefresh();
+        recordActivity('Importation JSON réussie');
+        showToast('📂 Données importées avec succès !');
       } else showToast('Format JSON invalide',true);
     }catch(err){showToast('Erreur lecture JSON',true);}
   };
@@ -1947,6 +2021,7 @@ async function saveEditEntree(){
   if(FIREBASE_ENABLED) await writeRemoteItem('entrees',e);
   saveAndRefresh();
   closeModal('modalEditEntree');
+  await recordActivity(`Modification de l’entrée #${e.id}`);
   showToast('✅ Entrée modifiée — Net : '+fcfa(calcNet(e)));
   // Flash surbrillance sur la ligne mise à jour
   setTimeout(()=>{
@@ -2005,6 +2080,7 @@ async function saveEditSortie(){
   if(FIREBASE_ENABLED) await writeRemoteItem('sorties',s);
   saveAndRefresh();
   closeModal('modalEditSortie');
+  await recordActivity(`Modification de la sortie #${s.id}`);
   showToast('✅ Dépense modifiée — Total : '+fcfa(calcTotal(s)));
   setTimeout(()=>{
     const row=document.getElementById('srow-'+editSid);
@@ -2050,7 +2126,9 @@ const ROLE_COLORS = {admin:'#F39C12',proprio:'#2E6DB4',gestionnaire:'#9B59B6',lo
 const ROLE_LABELS = {admin:'Administrateur',proprio:'Propriétaire',gestionnaire:'Gestionnaire',locataire:'Locataire'};
 const ROLE_EMOJIS = {admin:'🟡',proprio:'🔵',gestionnaire:'🟣',locataire:'🟢'};
 
-let currentUser = {id:'local-admin',nom:'Administration',role:'admin'};
+let currentUser = null;
+let sessionCountry = 'Inconnu';
+let activitySearchTimers = new WeakMap();
 
 function addJournalEntry(action){
   if(!currentUser) return;
@@ -2062,6 +2140,7 @@ function addJournalEntry(action){
 function applyRoleUI(){
   if(!currentUser) return;
   const r = currentUser.role;
+  document.getElementById('adminActivityTab').style.display=r==='admin'?'block':'none';
   const canWrite=(r==='admin'||r==='proprio'||r==='gestionnaire');
   document.querySelectorAll('#panel-entrees .card:first-child,#panel-sorties .card:first-child')
     .forEach(c=>c.style.display=canWrite?'':'none');
@@ -2077,9 +2156,130 @@ function filterByRole(data, isEntree){
 }
 
 async function startApp(){
+  const profile=await readRemoteUserProfile(firebaseUser?.uid);
+  const role=profile?.role;
+  if(!profile || !['admin','proprio','gestionnaire','locataire'].includes(role)){
+    throw new Error('Profil utilisateur absent ou rôle invalide. Demandez à l’administrateur de vérifier votre profil.');
+  }
+  currentUser={
+    id:firebaseUser.uid,
+    nom:profile.nom||profile.name||firebaseUser.email||'Utilisateur',
+    role,
+    logement:profile.logement||''
+  };
+  sessionCountry=await getCurrentCountry();
   await loadData();
   document.getElementById('loginScreen').classList.add('hidden');
   applyRoleUI();
+  await recordActivity('Connexion');
+}
+
+async function getCurrentCountry(){
+  try{
+    const response=await fetch('https://ipapi.co/json/');
+    if(!response.ok) throw new Error(`Service pays indisponible (${response.status})`);
+    const location=await response.json();
+    return location.country_name||location.country||'Inconnu';
+  }catch(error){
+    console.warn('Pays de connexion indisponible',error);
+    return 'Inconnu';
+  }
+}
+
+async function recordActivity(action){
+  if(!FIREBASE_ENABLED||!dbRemote||!currentUser) return false;
+  const entry={
+    userId:currentUser.id,
+    userName:currentUser.nom,
+    role:currentUser.role,
+    action,
+    country:sessionCountry,
+    occurredAt:new Date().toISOString(),
+    recordedAt:firebase.firestore.FieldValue.serverTimestamp()
+  };
+  try{
+    await dbRemote.collection('activityLogs').add(entry);
+    if(action==='Connexion'){
+      await dbRemote.collection('activityStats').doc('connections').set({
+        count:firebase.firestore.FieldValue.increment(1)
+      },{merge:true});
+    }
+    return true;
+  }catch(error){
+    console.error('Enregistrement de l’activité impossible',error);
+    showToast('⚠️ Historique indisponible : vérifiez les règles Firestore.',true);
+    const status=document.getElementById('activityStatus');
+    if(status) status.textContent='Impossible de charger ou d’enregistrer l’historique. Vérifiez les règles d’accès Firestore.';
+    return false;
+  }
+}
+
+async function loadAdminActivity(){
+  const rowsEl=document.getElementById('activityRows');
+  const status=document.getElementById('activityStatus');
+  if(currentUser?.role!=='admin'||!FIREBASE_ENABLED){
+    status.textContent='Accès réservé à un administrateur connecté à Firebase.';
+    rowsEl.innerHTML='<tr><td colspan="5" class="no-data">Accès non autorisé</td></tr>';
+    return;
+  }
+  status.textContent='Chargement de l’historique…';
+  rowsEl.innerHTML='<tr><td colspan="5" class="no-data">Chargement…</td></tr>';
+  try{
+    const [logsSnapshot,statsSnapshot]=await Promise.all([
+      dbRemote.collection('activityLogs').orderBy('recordedAt','desc').limit(500).get(),
+      dbRemote.collection('activityStats').doc('connections').get()
+    ]);
+    const logs=logsSnapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+    const totalConnections=statsSnapshot.exists?Number(statsSnapshot.data().count)||0:0;
+    document.getElementById('activityKpis').innerHTML=`
+      <div class="kpi"><div class="kpi-label">Connexions enregistrées</div><div class="kpi-val">${totalConnections}</div></div>
+      <div class="kpi green"><div class="kpi-label">Actions récentes affichées</div><div class="kpi-val">${logs.length}</div></div>
+    `;
+    rowsEl.innerHTML=logs.length?logs.map(item=>`
+      <tr>
+        <td>${escapeHtml(formatActivityDate(item.recordedAt||item.occurredAt))}</td>
+        <td>${escapeHtml(item.userName||item.userId||'—')}</td>
+        <td>${escapeHtml(ROLE_LABELS[item.role]||item.role||'—')}</td>
+        <td>${escapeHtml(item.country||'Inconnu')}</td>
+        <td>${escapeHtml(item.action||'—')}</td>
+      </tr>
+    `).join(''):'<tr><td colspan="5" class="no-data">Aucune activité enregistrée</td></tr>';
+    status.textContent=`Historique actualisé — ${logs.length} événement(s) récent(s) affiché(s), au maximum 500.`;
+  }catch(error){
+    console.error('Lecture de l’historique impossible',error);
+    status.textContent='Impossible de lire l’historique. Vérifiez les règles d’accès Firestore.';
+    rowsEl.innerHTML='<tr><td colspan="5" class="no-data">Erreur de chargement</td></tr>';
+  }
+}
+
+function formatActivityDate(value){
+  const date=value?.toDate?value.toDate():new Date(value);
+  return Number.isNaN(date.getTime())?'—':date.toLocaleString('fr-FR');
+}
+
+function trackUserActivity(){
+  document.addEventListener('click',event=>{
+    if(!currentUser||!document.getElementById('loginScreen').classList.contains('hidden')) return;
+    if(event.target.closest('#panel-adminActivity')) return;
+    const control=event.target.closest('button,a,[role="button"]');
+    if(!control) return;
+    const handler=control.getAttribute('onclick')||'';
+    if(/^(addEntree|addSortie|delEntree|delSortie|saveEditEntree|saveEditSortie|exportCSV|exportAll|importJSON)\(/.test(handler)) return;
+    const label=(control.getAttribute('aria-label')||control.title||control.innerText||control.textContent||'Action')
+      .replace(/\s+/g,' ').trim().slice(0,100);
+    recordActivity(`Action : ${label||'Action'}`);
+  });
+  document.addEventListener('input',event=>{
+    const target=event.target;
+    if(!currentUser||!target.matches('input[type="search"],input[id^="search"],input[id="periodSearch"]')) return;
+    clearTimeout(activitySearchTimers.get(target));
+    activitySearchTimers.set(target,setTimeout(()=>recordActivity(`Recherche : ${target.id||'mouvements'}`),700));
+  });
+  document.addEventListener('change',event=>{
+    const target=event.target;
+    if(!currentUser||!target.matches('input[type="date"],select[id^="filter"]')) return;
+    recordActivity(`Filtre modifié : ${target.id}`);
+  });
 }
 
 async function doLogin(){
@@ -2102,6 +2302,8 @@ async function doLogin(){
     firebaseUser=result.user;
     await startApp();
   }catch(error){
+    if(firebaseUser) await signOutRemote();
+    currentUser=null;
     const messages={
       'auth/user-not-found':'Pseudo inconnu.',
       'auth/wrong-password':'Mot de passe incorrect.',
@@ -2109,13 +2311,24 @@ async function doLogin(){
       'auth/invalid-email':'Pseudo invalide.',
       'auth/too-many-requests':'Trop de tentatives. Réessayez plus tard.'
     };
-    errorBox.textContent=messages[error.code]||'Connexion impossible. Vérifiez votre compte Firebase.';
+    errorBox.textContent=messages[error.code]||error.message||'Connexion impossible. Vérifiez votre compte Firebase.';
     errorBox.classList.add('show');
   }
 }
 
+function toggleLoginPassword(){
+  const passwordInput=document.getElementById('loginPass');
+  const toggle=document.getElementById('loginPasswordToggle');
+  const isVisible=passwordInput.type==='text';
+  passwordInput.type=isVisible?'password':'text';
+  toggle.textContent=isVisible?'Voir':'Cacher';
+  toggle.setAttribute('aria-label',isVisible?'Afficher le mot de passe':'Masquer le mot de passe');
+  toggle.setAttribute('aria-pressed',String(!isVisible));
+}
+
 // ════════════════ INIT ════════════════
 (async function initializeApp(){
+  trackUserActivity();
   try{
     initFirebase();
     if(FIREBASE_ENABLED && authRemote.currentUser && !authRemote.currentUser.isAnonymous){
@@ -2124,27 +2337,14 @@ async function doLogin(){
     }
   }catch(error){
     console.error('Erreur de démarrage',error);
+    const errorBox=document.getElementById('loginError');
+    if(errorBox){
+      errorBox.textContent=error.message||'Impossible de charger votre profil utilisateur.';
+      errorBox.classList.add('show');
+    }
   }
   renderSynthese();
 })();
 </script>
 </body>
 </html>
-<div id="loginScreen">
-  <div class="login-card">
-    <h2>Gestion Immeuble</h2>
-    <p>Connectez-vous avec votre pseudo</p>
-    <div class="login-error" id="loginError"></div>
-    <div class="login-field">
-      <label for="loginPseudo">Pseudo</label>
-      <input type="text" id="loginPseudo" placeholder="Votre pseudo" autocomplete="username"
-        onkeydown="if(event.key==='Enter')doLogin()">
-    </div>
-    <div class="login-field">
-      <label for="loginPass">Mot de passe</label>
-      <input type="password" id="loginPass" placeholder="Votre mot de passe" autocomplete="current-password"
-        onkeydown="if(event.key==='Enter')doLogin()">
-    </div>
-    <button class="login-btn" onclick="doLogin()">Se connecter</button>
-  </div>
-</div>
