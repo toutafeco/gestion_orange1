@@ -127,6 +127,12 @@
   .synth-total{background:var(--navy);color:#fff;border-radius:8px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;margin-top:12px}
   .synth-total .lbl{font-size:.9rem;opacity:.85}
   .synth-total .val{font-size:1.2rem;font-weight:700}
+  .period-controls{display:flex;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  .period-controls .form-group{min-width:190px}
+  .period-message{font-size:.85rem;color:#666;margin-bottom:14px}
+  .period-message.error{color:var(--red);font-weight:600}
+  .period-table-wrap{max-height:420px;overflow:auto}
+  .period-table-wrap thead{position:sticky;top:0;z-index:1}
   .progress-bar{height:8px;border-radius:4px;background:#e8eef7;overflow:hidden;margin-top:4px}
   .progress-fill{height:100%;border-radius:4px;background:var(--blue);transition:.6s}
 
@@ -184,6 +190,14 @@
   .search-bar span{color:#aab;font-size:1.1rem}
   .search-count{font-size:.75rem;color:#888;white-space:nowrap;padding:3px 9px;
     background:#f0f4fb;border-radius:20px}
+  .filter-groups{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+  .filter-chip{display:inline-flex;align-items:center;gap:8px;padding:9px 13px;
+    border:1.5px solid #dde3ef;border-radius:9px;background:#fff;color:var(--navy);
+    font-family:'DM Sans',sans-serif;font-size:.84rem;font-weight:600;cursor:pointer;transition:.18s}
+  .filter-chip:hover:not(.active){border-color:var(--blue);background:#f0f6ff}
+  .filter-chip.active{background:var(--navy);border-color:var(--navy);color:#fff}
+  .filter-chip .filter-count{font-size:.72rem;opacity:.72}
+  @media(max-width:700px){.filter-groups{gap:6px}.filter-chip{padding:8px 10px;font-size:.8rem}}
 
   /* ── Modal modification ── */
   .modal-overlay{position:fixed;inset:0;background:rgba(27,58,107,.55);
@@ -224,7 +238,6 @@
     border-radius:8px;padding:10px;margin-bottom:14px;text-align:center;font-size:.85rem}
   .login-error.show{display:block}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <!-- Firebase (client) - ajoutez votre configuration Firebase ci-dessous -->
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
@@ -349,7 +362,6 @@
   <button class="tab" onclick="switchTab('entrees')">📥 Entrées</button>
   <button class="tab" onclick="switchTab('sorties')">📤 Sorties</button>
   <button class="tab" onclick="switchTab('exporter')">📋 Exporter CSV</button>
-  <button class="tab" onclick="switchTab('audit')">Audit & Stock</button>
 </div>
 
 <main>
@@ -357,6 +369,28 @@
 <!-- ════════════════ SYNTHÈSE ════════════════ -->
 <div class="panel active" id="panel-synthese">
   <div class="kpis" id="kpiRow"></div>
+  <div class="card">
+    <div class="card-title">📅 Mouvement sur une période</div>
+    <div class="period-controls">
+      <div class="form-group">
+        <label for="periodStart">Date de début</label>
+        <input type="date" id="periodStart" onchange="renderPeriodMovement()">
+      </div>
+      <div class="form-group">
+        <label for="periodEnd">Date de fin</label>
+        <input type="date" id="periodEnd" onchange="renderPeriodMovement()">
+      </div>
+      <button class="btn btn-outline" type="button" onclick="resetPeriodMovement()">Toute la période</button>
+    </div>
+    <p class="period-message" id="periodMessage" aria-live="polite"></p>
+    <div class="kpis" id="periodKpis"></div>
+    <div class="tbl-wrap period-table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Mouvement</th><th>Désignation</th><th>Catégorie / Logement</th><th>Notes</th><th style="text-align:right">Montant</th></tr></thead>
+        <tbody id="periodMovements"></tbody>
+      </table>
+    </div>
+  </div>
   <div class="synth-grid">
     <div class="card">
       <div class="card-title">📥 Entrées par logement</div>
@@ -455,15 +489,13 @@
   <div class="card">
     <div class="card-title" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
       <span>📋 Toutes les entrées</span>
-      <div class="btn-row" style="margin:0;flex-wrap:wrap">
-        <select id="filterLog" onchange="renderEntrees()" style="padding:6px 10px;font-size:.8rem;border-radius:6px;border:1.5px solid #dde3ef">
-          <option value="">Tous les logements</option>
-          <option value="RDC">🏠 RDC</option>
-          <option value="1er Étage">🏢 1er Étage</option>
-          <option value="2ème Étage">🏬 2ème Étage</option>
-          <option value="Sicap Mbao">🏘️ Sicap Mbao</option>
-        </select>
-      </div>
+    </div>
+    <div class="filter-groups" id="entryFilters" role="group" aria-label="Filtrer les entrées par logement">
+      <button class="filter-chip active" type="button" data-entry-filter="" aria-pressed="true" onclick="setEntreeFilter('')">Tous les logements <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-entry-filter="RDC" aria-pressed="false" onclick="setEntreeFilter('RDC')">🏠 RDC <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-entry-filter="1er Étage" aria-pressed="false" onclick="setEntreeFilter('1er Étage')">🏢 1er étage <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-entry-filter="2ème Étage" aria-pressed="false" onclick="setEntreeFilter('2ème Étage')">🏬 2ème étage <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-entry-filter="Sicap Mbao" aria-pressed="false" onclick="setEntreeFilter('Sicap Mbao')">🏘️ Sicap Mbao <span class="filter-count">0</span></button>
     </div>
     <div class="search-bar">
       <span>🔍</span>
@@ -558,20 +590,20 @@
   <div class="card">
     <div class="card-title" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
       <span>📋 Toutes les dépenses</span>
-      <select id="filterCat" onchange="renderSorties()" style="padding:6px 10px;font-size:.8rem;border-radius:6px;border:1.5px solid #dde3ef">
-        <option value="">Toutes catégories</option>
-        <option value="Salaire">Salaire</option>
-        <option value="Internet">Internet</option>
-        <option value="Électricité">Électricité</option>
-        <option value="Eau">Eau</option>
-        <option value="Gaz">Gaz</option>
-        <option value="Travaux">Travaux</option>
-        <option value="Équipement">Équipement</option>
-        <option value="Ménage">Ménage</option>
-        <option value="Transfert">Transfert</option>
-        <option value="Voiture">Voiture</option>
-        <option value="Amende">Amende</option>
-      </select>
+    </div>
+    <div class="filter-groups" id="expenseFilters" role="group" aria-label="Filtrer les sorties par catégorie">
+      <button class="filter-chip active" type="button" data-expense-filter="" aria-pressed="true" onclick="setSortieFilter('')">Toutes catégories <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Salaire" aria-pressed="false" onclick="setSortieFilter('Salaire')">🧹 Salaire <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Gaz" aria-pressed="false" onclick="setSortieFilter('Gaz')">🔥 Gaz <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Travaux" aria-pressed="false" onclick="setSortieFilter('Travaux')">🔧 Travaux <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Internet" aria-pressed="false" onclick="setSortieFilter('Internet')">📶 Internet <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Électricité" aria-pressed="false" onclick="setSortieFilter('Électricité')">💡 Électricité <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Eau" aria-pressed="false" onclick="setSortieFilter('Eau')">💧 Eau <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Équipement" aria-pressed="false" onclick="setSortieFilter('Équipement')">📺 Équipement <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Ménage" aria-pressed="false" onclick="setSortieFilter('Ménage')">🧽 Ménage <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Transfert" aria-pressed="false" onclick="setSortieFilter('Transfert')">💸 Transfert <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Voiture" aria-pressed="false" onclick="setSortieFilter('Voiture')">🚗 Voiture <span class="filter-count">0</span></button>
+      <button class="filter-chip" type="button" data-expense-filter="Amende" aria-pressed="false" onclick="setSortieFilter('Amende')">🚔 Amende <span class="filter-count">0</span></button>
     </div>
     <div class="search-bar">
       <span>🔍</span>
@@ -601,13 +633,10 @@
       <div class="btn-row">
       <button class="btn btn-primary" onclick="exportCSV('entrees')">⬇️ CSV Entrées</button>
       <button class="btn btn-green" onclick="exportCSV('sorties')">⬇️ CSV Sorties</button>
-      <button class="btn btn-gold" onclick="exportCSV('audit')">⬇️ CSV Audit</button>
       <button class="btn btn-gold" onclick="exportAll()">⬇️ Export complet JSON</button>
       <button class="btn btn-outline" onclick="importJSON()">📂 Importer JSON</button>
-      <button class="btn btn-outline" onclick="openAuditImporter()">📂 Importer audit CSV/JSON/XLSX</button>
     </div>
     <input type="file" id="fileInput" accept=".json" style="display:none" onchange="loadJSON(event)">
-    <input type="file" id="auditFileInput" accept=".json,.csv,.xlsx,.xls" style="display:none" onchange="loadAuditFile(event)">
   </div>
   <div class="card">
     <div class="card-title">📊 Aperçu données (JSON brut)</div>
@@ -619,33 +648,8 @@
       <h3>Sorties (dernières 5)</h3>
       <pre id="previewSorties"></pre>
     </div>
-    <div class="export-box" style="margin-top:12px">
-      <h3>Audit (dernières 5)</h3>
-      <pre id="previewAudit"></pre>
-    </div>
   </div>
 </div>
-
-  <div class="menu-container">
-        <button class="btn-menu active" onclick="switchPage('maison', this)">1. Cliquer ici pour la gestion de stock de la maison</button>
-        <button class="btn-menu" onclick="switchPage('chantier', this)">2. Cliquer ici pour les stocks du chantier BTP</button>
-    </div>
-
-    <div class="menu-container">
-      <div class="menu-card card-audit" onclick="ouvrirAudit()">
-        <div class="menu-icon">📊</div>
-        <h3>Audit Fichier Excel à jours </h3>
-        <p>Fichier mis à jour. Cliquez ci-dessous pour ouvrir le suivi Excel.</p>
-        <a class="menu-btn" href="Audit_Emmanuel_Proprietaire.xlsx" target="_blank">Cliquer ici pour ouvrir le fichier</a>
-      </div>
-
-      <div class="menu-card card-stock" onclick="ouvrirStock()">
-        <div class="menu-icon">📦</div>
-        <h3>Gestion de Stock</h3>
-        <p>Accéder à l'interface de gestion, inventaires et suivi des flux de stock.</p>
-        <a class="menu-btn" href="Stock.HTML" target="_blank">Cliquer ici pour ouvrir le fichier</a>
-      </div>
-    </div>
 
 </main>
 
@@ -1022,7 +1026,7 @@ const INITIAL_SORTIES = [
 
 let nextEid = 200, nextSid = 200;
 let entrees = [], sorties = [];
-let stockMaison = [], stockChantier = [], auditRows = [];
+let activeEntryFilter = '', activeExpenseFilter = '';
 
 function getNextId(rows, fallback){
   const ids = rows.map(row => Number(row.id)).filter(Number.isFinite);
@@ -1156,7 +1160,6 @@ function switchTab(name){
   if(name==='entrees') renderEntrees();
   if(name==='sorties') renderSorties();
   if(name==='exporter') renderExport();
-  if(name==='audit') renderAudit();
 }
 
 // ════════════════ SYNTHÈSE ════════════════
@@ -1198,15 +1201,89 @@ function renderSynthese(){
     <div class="synth-row"><span class="lbl">📡 Abonnement mensuel Wifi</span><span class="val">14 900 FCFA</span></div>
     <div class="synth-row"><span class="lbl">💵 Solde après caution Simon</span><span class="val ${solde-250000>=0?'green':'red'}">${fcfa(solde-250000)}</span></div>
   `;
+  renderPeriodMovement();
+}
+
+function resetPeriodMovement(){
+  document.getElementById('periodStart').value='';
+  document.getElementById('periodEnd').value='';
+  renderPeriodMovement();
+}
+
+function renderPeriodMovement(){
+  const start=document.getElementById('periodStart').value;
+  const end=document.getElementById('periodEnd').value;
+  const message=document.getElementById('periodMessage');
+  const summary=document.getElementById('periodKpis');
+  const table=document.getElementById('periodMovements');
+  if(start && end && start>end){
+    message.textContent='La date de début doit être antérieure ou égale à la date de fin.';
+    message.classList.add('error');
+    summary.innerHTML='';
+    table.innerHTML='<tr><td colspan="5" class="no-data">Corrigez la période sélectionnée</td></tr>';
+    return;
+  }
+  message.classList.remove('error');
+  const hasPeriod=Boolean(start||end);
+  const inPeriod=date=>date
+    ? (!start||date>=start)&&(!end||date<=end)
+    : !hasPeriod;
+  const movements=[
+    ...filterByRole(entrees,true)
+      .filter(e=>inPeriod(e.date))
+      .map(e=>({date:e.date,type:'Entrée',designation:e.desig||'—',detail:e.log||'—',note:e.notes||'',amount:calcNet(e)})),
+    ...filterByRole(sorties,false)
+      .filter(s=>inPeriod(s.date))
+      .map(s=>({date:s.date,type:'Sortie',designation:s.desig||'—',detail:s.cat||'—',note:s.notes||'',amount:calcTotal(s)}))
+  ].sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const income=movements.filter(m=>m.type==='Entrée').reduce((total,m)=>total+m.amount,0);
+  const expenses=movements.filter(m=>m.type==='Sortie').reduce((total,m)=>total+m.amount,0);
+  const balance=income-expenses;
+  const rangeLabel=start||end
+    ? `Période sélectionnée : ${start?fdate(start):'sans date de début'} au ${end?fdate(end):'sans date de fin'} (dates incluses).`
+    : 'Toute la période — les mouvements sans date sont inclus.';
+  message.textContent=rangeLabel;
+  summary.innerHTML=`
+    <div class="kpi green"><div class="kpi-label">Entrées nettes (${movements.filter(m=>m.type==='Entrée').length})</div><div class="kpi-val">${fcfa(income)}</div></div>
+    <div class="kpi red"><div class="kpi-label">Sorties (${movements.filter(m=>m.type==='Sortie').length})</div><div class="kpi-val">${fcfa(expenses)}</div></div>
+    <div class="kpi ${balance>=0?'green':'red'}"><div class="kpi-label">Mouvement net</div><div class="kpi-val">${fcfa(balance)}</div></div>
+  `;
+  table.innerHTML=movements.length?movements.map(m=>`
+    <tr>
+      <td>${fdate(m.date)}</td>
+      <td><span class="badge ${m.type==='Entrée'?'badge-rdc':'badge-out'}">${m.type}</span></td>
+      <td>${m.designation}</td>
+      <td>${m.detail}</td>
+      <td>${escapeHtml(m.note)||'—'}</td>
+      <td class="amount ${m.type==='Sortie'?'out':''}">${fcfa(m.amount)}</td>
+    </tr>
+  `).join(''):'<tr><td colspan="6" class="no-data">Aucun mouvement pour cette période</td></tr>';
+}
+
+function escapeHtml(value){
+  return String(value).replace(/[&<>"']/g,char=>({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[char]);
 }
 
 // ════════════════ ENTRÉES ════════════════
+function setEntreeFilter(log){
+  activeEntryFilter=log;
+  renderEntrees();
+}
+
 function renderEntrees(){
   sortEntreesByDate();
-  const flt=document.getElementById('filterLog').value;
+  const flt=activeEntryFilter;
   const search=(document.getElementById('searchEntrees')?.value||'').toLowerCase().trim();
-  let data=flt?entrees.filter(e=>e.log===flt):entrees;
-  data = filterByRole(data, true); // filtre par rôle
+  const visibleEntries=filterByRole(entrees, true);
+  document.querySelectorAll('[data-entry-filter]').forEach(button=>{
+    const value=button.dataset.entryFilter;
+    button.classList.toggle('active',value===flt);
+    button.setAttribute('aria-pressed',String(value===flt));
+    button.querySelector('.filter-count').textContent=visibleEntries.filter(e=>!value||e.log===value).length;
+  });
+  let data=flt?visibleEntries.filter(e=>e.log===flt):visibleEntries;
   if(search){
     data=data.filter(e=>{
       const hay=[e.date||'',e.desig||'',e.log||'',e.plat||'',e.de||'',e.ds||'',e.notes||'',
@@ -1298,12 +1375,23 @@ function clearEntreeForm(){
 }
 
 // ════════════════ SORTIES ════════════════
+function setSortieFilter(category){
+  activeExpenseFilter=category;
+  renderSorties();
+}
+
 function renderSorties(){
   sortSortiesByDate();
-  const flt=document.getElementById('filterCat').value;
+  const flt=activeExpenseFilter;
   const search=(document.getElementById('searchSorties')?.value||'').toLowerCase().trim();
-  let data=flt?sorties.filter(s=>s.cat===flt):sorties;
-  data = filterByRole(data, false); // locataire ne voit pas les sorties
+  const visibleExpenses=filterByRole(sorties, false);
+  document.querySelectorAll('[data-expense-filter]').forEach(button=>{
+    const value=button.dataset.expenseFilter;
+    button.classList.toggle('active',value===flt);
+    button.setAttribute('aria-pressed',String(value===flt));
+    button.querySelector('.filter-count').textContent=visibleExpenses.filter(s=>!value||s.cat===value).length;
+  });
+  let data=flt?visibleExpenses.filter(s=>s.cat===flt):visibleExpenses;
   if(currentUser?.role==='locataire'){
     document.getElementById('tbodySorties').innerHTML='<tr><td colspan="11" class="no-data">🔒 Accès non autorisé — Les dépenses sont réservées aux gestionnaires.</td></tr>';
     document.getElementById('countSorties').textContent='0 ligne(s)';
@@ -1392,8 +1480,6 @@ function renderExport(){
     JSON.stringify(entrees.slice(-5).map(e=>({date:e.date,desig:e.desig,log:e.log,net:calcNet(e)})),null,2);
   document.getElementById('previewSorties').textContent=
     JSON.stringify(sorties.slice(-5).map(s=>({date:s.date,desig:s.desig,cat:s.cat,total:calcTotal(s)})),null,2);
-  document.getElementById('previewAudit').textContent=
-    JSON.stringify(auditRows.slice(-5).map(r=>({date:r.date||r.Date,type:r.type||r.Type,desig:r.DESIGNATION||r.Désignation,brut:safeNum(matchValue(r,['montant brut','brut'])),net:safeNum(matchValue(r,['montant net','net']))})),null,2);
 }
 
 function openAuditImporter(){
@@ -1757,9 +1843,6 @@ function exportCSV(type){
   if(type==='entrees'){
     headers=['ID','Date','Désignation','Logement','Plateforme','D. Entrée','D. Sortie','Nb Jours','Prix/Jour','Prix/Mois','Brut','Commission','Charges','Net','Reçu','Notes'];
     data=entrees.map(e=>[e.id,e.date||'',e.desig,e.log,e.plat,e.de||'',e.ds||'',e.nbj||'',e.pj||'',e.pm||'',calcBrut(e),e.comm||0,e.chg||0,calcNet(e),e.receipt?.name||'',e.notes]);
-  } else if(type==='audit') {
-    headers = auditRows.length ? Object.keys(auditRows[0]) : ['Date','Type','Désignation','Montant Brut','Frais / Commissions','Montant Net'];
-    data = auditRows.map(r => headers.map(h => r[h] != null ? r[h] : ''));
   } else {
     headers=['ID','Date','Désignation','Catégorie','Logement','P.U.','Qté','Frais Wave','Total','Reçu','Notes'];
     data=sorties.map(s=>[s.id,s.date||'',s.desig,s.cat,s.log,s.pu||0,s.qte||1,s.wave||0,calcTotal(s),s.receipt?.name||'',s.notes]);
@@ -1995,7 +2078,6 @@ function filterByRole(data, isEntree){
 
 async function startApp(){
   await loadData();
-  await chargerDonnees();
   document.getElementById('loginScreen').classList.add('hidden');
   applyRoleUI();
 }
