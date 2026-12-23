@@ -24,7 +24,7 @@
   .hbadge{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:#fff;padding:6px 14px;border-radius:20px;font-size:.78rem;font-weight:600}
 
   /* ── Tabs ── */
-  .tabs{display:flex;gap:4px;padding:20px 40px 0;background:#fff;border-bottom:2px solid #e8eef7}
+  .tabs{display:flex;flex-wrap:wrap;gap:4px;padding:20px 40px 0;background:#fff;border-bottom:2px solid #e8eef7}
   .tab{padding:12px 24px;border-radius:8px 8px 0 0;cursor:pointer;font-weight:500;font-size:.9rem;color:#666;transition:.2s;border:none;background:none}
   .tab.active{background:var(--navy);color:#fff;font-weight:600}
   .tab:hover:not(.active){background:var(--blue-lt);color:var(--navy)}
@@ -155,6 +155,8 @@
   .note-status{font-size:.78rem;color:#777;min-height:18px;margin-top:8px}
   .note-status.listening{color:var(--red);font-weight:600}
   #noteMicBtn.listening{background:var(--red);color:#fff;border-color:var(--red)}
+  #notepadCalculatorExpression{max-width:420px}
+  .calculator-result{min-height:24px;margin-top:10px;font-weight:700;color:var(--navy)}
 
   /* ── PANEL UTILISATEURS (admin) ── */
   .users-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px}
@@ -265,9 +267,9 @@
   .login-error.show{display:block}
 </style>
 <!-- Firebase (client) - ajoutez votre configuration Firebase ci-dessous -->
-<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
+<script defer src="https://www.gstatic.com/firebasejs/9.22.2/firebase-auth-compat.js"></script>
 <script>
   // Remote sync helpers (Firestore)
   let FIREBASE_ENABLED = false;
@@ -366,7 +368,19 @@
 
   async function writeRemoteCollection(name, items){
     if(!FIREBASE_ENABLED) return;
-    for(const item of items) await writeRemoteItem(name,item);
+    for(let offset=0;offset<items.length;offset+=500){
+      const batch=dbRemote.batch();
+      let operationCount=0;
+      for(const item of items.slice(offset,offset+500)){
+        if(item?.id==null) continue;
+        const data={...item}; delete data.id;
+        batch.set(dbRemote.collection(name).doc(String(item.id)),data);
+        operationCount++;
+      }
+      if(!operationCount) continue;
+      try{ await batch.commit(); }
+      catch(e){ console.error('Écriture Firebase '+name,e); }
+    }
   }
 </script>
 </head>
@@ -388,6 +402,7 @@
   <button class="tab" id="tab-entrees" onclick="switchTab('entrees')">📥 Entrées</button>
   <button class="tab" id="tab-sorties" onclick="switchTab('sorties')">📤 Sorties</button>
   <button class="tab" id="tab-exporter" onclick="switchTab('exporter')">📋 Exporter CSV</button>
+  <button class="tab" id="tab-blocnote" onclick="switchTab('blocnote')">📝 Bloc-notes</button>
   <button class="tab admin-only" id="adminActivityTab" onclick="switchTab('adminActivity')">🔐 Espace administrateur</button>
 </div>
 
@@ -396,17 +411,6 @@
 <!-- ════════════════ SYNTHÈSE ════════════════ -->
 <div class="panel active" id="panel-synthese">
   <div class="kpis" id="kpiRow"></div>
-  <div class="card note-card">
-    <div class="note-toolbar">
-      <div class="card-title">📝 Bloc-notes — dépenses et réservations à venir</div>
-      <div class="note-actions">
-        <button class="btn btn-outline btn-sm" id="noteMicBtn" type="button" onclick="toggleNoteDictation()">🎤 Dicter</button>
-        <button class="btn btn-outline btn-sm" type="button" onclick="clearSyntheseNote()">Effacer</button>
-      </div>
-    </div>
-    <textarea id="syntheseNote" placeholder="Exemple : réviser 75 000 FCFA pour la réparation de la voiture, réservation Internet prévue le 30, caution Simon..." oninput="saveSyntheseNote()"></textarea>
-    <p class="note-status" id="noteStatus" aria-live="polite">Sauvegarde automatique locale</p>
-  </div>
   <div class="card">
     <div class="card-title">📅 Mouvement sur une période</div>
     <div class="period-controls">
@@ -442,6 +446,34 @@
       <div class="card-title">📤 Sorties par catégorie</div>
       <div id="synthSorties"></div>
     </div>
+  </div>
+</div>
+
+<div class="panel" id="panel-blocnote">
+  <div class="card note-card">
+    <div class="note-toolbar">
+      <div class="card-title">📝 Mon bloc-notes</div>
+      <div class="note-actions">
+        <button class="btn btn-outline btn-sm" id="noteMicBtn" type="button" onclick="toggleNoteDictation()">🎤 Dicter</button>
+        <button class="btn btn-outline btn-sm" type="button" onclick="clearSyntheseNote()">Effacer</button>
+        <button class="btn btn-primary btn-sm" type="button" onclick="savePersonalNotepad()">💾 Enregistrer</button>
+      </div>
+    </div>
+    <p class="activity-notice">Votre note est privée à votre compte. Elle est sauvegardée automatiquement sur cet appareil.</p>
+    <textarea id="syntheseNote" placeholder="Écrivez vos notes, dépenses ou calculs ici…" oninput="saveSyntheseNote()"></textarea>
+    <p class="note-status" id="noteStatus" aria-live="polite">Ouverture du bloc-notes…</p>
+  </div>
+  <div class="card">
+    <div class="card-title">🧮 Calculatrice</div>
+    <div class="period-controls">
+      <div class="form-group period-search">
+        <label for="notepadCalculatorExpression">Calcul</label>
+        <input id="notepadCalculatorExpression" type="text" inputmode="decimal" placeholder="Ex. (75000 + 12500) / 2" onkeydown="if(event.key==='Enter')calculateNotepadExpression()">
+      </div>
+      <button class="btn btn-primary" type="button" onclick="calculateNotepadExpression()">Calculer</button>
+      <button class="btn btn-outline" id="notepadInsertResult" type="button" onclick="insertNotepadCalculation()" disabled>Ajouter le résultat à la note</button>
+    </div>
+    <p class="calculator-result" id="notepadCalculatorResult" aria-live="polite"></p>
   </div>
 </div>
 
@@ -1151,6 +1183,13 @@ const INITIAL_SORTIES = [
 let nextEid = 200, nextSid = 200;
 let entrees = [], sorties = [];
 let activeEntryFilter = '', activeExpenseFilter = '';
+let mainDataReady = false;
+
+function ensureMainDataReady(){
+  if(mainDataReady) return true;
+  showToast('Synchronisation des données en cours…');
+  return false;
+}
 
 function getNextId(rows, fallback){
   const ids = rows.map(row => Number(row.id)).filter(Number.isFinite);
@@ -1182,14 +1221,19 @@ async function loadData() {
       } else {
         await writeRemoteCollection('sorties',sorties);
       }
-      sortEntreesByDate(); sortSortiesByDate(); save();
+      sortEntreesByDate(); sortSortiesByDate();
+      saveAndRefresh();
       document.getElementById('lastSaved').textContent='☁️ Synchronisé Firebase';
     }
   } catch(e) {
+    console.error('Chargement des données impossible',e);
     entrees = INITIAL_ENTREES.map(e=>({...e}));
     sorties = INITIAL_SORTIES.map(s=>({...s}));
     sortEntreesByDate();
     sortSortiesByDate();
+    saveAndRefresh();
+  } finally {
+    mainDataReady=true;
   }
 }
 
@@ -1285,6 +1329,7 @@ function switchTab(name){
   if(name==='entrees') renderEntrees();
   if(name==='sorties') renderSorties();
   if(name==='exporter') renderExport();
+  if(name==='blocnote') void loadPersonalNotepad();
   if(name==='adminActivity'){
     adminPanelUnlocked=false;
     adminPanelPasswordRecord=null;
@@ -1297,7 +1342,6 @@ function switchTab(name){
 // ════════════════ SYNTHÈSE ════════════════
 function renderSynthese(){
   const te=totalEntrees(), ts=totalSorties(), solde=te-ts;
-  loadSyntheseNote();
   // KPIs
   document.getElementById('kpiRow').innerHTML=`
     <div class="kpi"><div class="kpi-label">Total Entrées (Net)</div><div class="kpi-val">${fcfa(te)}</div></div>
@@ -1344,20 +1388,152 @@ function openSynthesisCategory(tab,filter){
 
 let syntheseNoteRecognition=null;
 let syntheseNoteListening=false;
+let personalNotepadLoadedFor=null;
+let personalNotepadSaveTimer=null;
+let notepadLastCalculation=null;
 
-function loadSyntheseNote(){
+function personalNotepadLocalKey(userId){
+  return `emm_personal_notepad_${userId}`;
+}
+
+function readPersonalNotepadLocal(userId){
+  const key=personalNotepadLocalKey(userId);
+  let raw=localStorage.getItem(key);
+  if(raw===null){
+    const legacy=localStorage.getItem('emm_synthese_note');
+    if(legacy!==null){
+      raw=JSON.stringify({content:legacy,updatedAt:Date.now()});
+      localStorage.setItem(key,raw);
+      localStorage.removeItem('emm_synthese_note');
+    }
+  }
+  if(raw===null) return {content:'',updatedAt:0};
+  try{
+    const value=JSON.parse(raw);
+    return typeof value==='string'
+      ? {content:value,updatedAt:0}
+      : {content:String(value.content||''),updatedAt:Number(value.updatedAt)||0};
+  }catch(error){
+    console.error('Lecture du bloc-notes local impossible',error);
+    throw new Error('Le bloc-notes local est illisible.');
+  }
+}
+
+function savePersonalNotepadLocal(content,updatedAt=Date.now()){
+  if(!currentUser?.id) throw new Error('Aucun utilisateur connecté.');
+  localStorage.setItem(personalNotepadLocalKey(currentUser.id),JSON.stringify({content,updatedAt}));
+  return updatedAt;
+}
+
+async function syncPersonalNotepad(content,updatedAt){
+  if(!FIREBASE_ENABLED||!dbRemote||!currentUser?.id) return false;
+  await dbRemote.collection('userNotes').doc(currentUser.id).set({
+    content,
+    updatedAt
+  });
+  return true;
+}
+
+async function loadPersonalNotepad(){
   const note=document.getElementById('syntheseNote');
-  if(!note || syntheseNoteListening) return;
-  note.value=localStorage.getItem('emm_synthese_note')||'';
+  const status=document.getElementById('noteStatus');
+  if(!note||!status||!currentUser?.id) return;
+  if(personalNotepadLoadedFor===currentUser.id) return;
+  clearTimeout(personalNotepadSaveTimer);
+  status.textContent='Chargement du bloc-notes…';
+  try{
+    let local=readPersonalNotepadLocal(currentUser.id);
+    let saved=local;
+    note.value=local.content;
+    if(FIREBASE_ENABLED&&dbRemote){
+      const initialContent=note.value;
+      try{
+        const snapshot=await dbRemote.collection('userNotes').doc(currentUser.id).get();
+        const editedWhileLoading=note.value!==initialContent;
+        local=readPersonalNotepadLocal(currentUser.id);
+        if(snapshot.exists){
+          const remote=snapshot.data();
+          const remoteNote={
+            content:String(remote.content||''),
+            updatedAt:Number(remote.updatedAt)||0
+          };
+          if(!editedWhileLoading&&remoteNote.updatedAt>=local.updatedAt){
+            saved=remoteNote;
+            note.value=remoteNote.content;
+            savePersonalNotepadLocal(remoteNote.content,remoteNote.updatedAt);
+          }else{
+            await syncPersonalNotepad(local.content,local.updatedAt);
+          }
+        }else if(local.updatedAt){
+          await syncPersonalNotepad(local.content,local.updatedAt);
+        }
+        status.textContent='✓ Bloc-notes synchronisé avec votre compte';
+      }catch(error){
+        console.error('Synchronisation du bloc-notes impossible',error);
+        status.textContent='Sauvegardé sur cet appareil — synchronisation en ligne indisponible';
+      }
+    }else{
+      status.textContent='Sauvegardé sur cet appareil';
+    }
+    personalNotepadLoadedFor=currentUser.id;
+    return saved;
+  }catch(error){
+    console.error('Ouverture du bloc-notes impossible',error);
+    status.textContent=error.message||'Impossible de charger le bloc-notes.';
+    showToast(status.textContent,true);
+  }
 }
 
 function saveSyntheseNote(){
   const note=document.getElementById('syntheseNote');
   const status=document.getElementById('noteStatus');
-  if(!note || !status) return;
-  localStorage.setItem('emm_synthese_note',note.value);
-  status.textContent='✓ Sauvegardé automatiquement';
-  status.classList.remove('listening');
+  if(!note||!status||!currentUser?.id) return;
+  try{
+    const content=note.value;
+    const updatedAt=savePersonalNotepadLocal(content);
+    personalNotepadLoadedFor=currentUser.id;
+    status.textContent='✓ Sauvegardé sur cet appareil';
+    status.classList.remove('listening');
+    clearTimeout(personalNotepadSaveTimer);
+    if(FIREBASE_ENABLED&&dbRemote){
+      personalNotepadSaveTimer=setTimeout(()=>{
+        void syncPersonalNotepad(content,updatedAt).then(()=>{
+          if(currentUser?.id===personalNotepadLoadedFor&&note.value===content){
+            status.textContent='✓ Bloc-notes synchronisé avec votre compte';
+          }
+        }).catch(error=>{
+          console.error('Synchronisation du bloc-notes impossible',error);
+          if(note.value===content) status.textContent='Sauvegardé sur cet appareil — synchronisation en ligne impossible';
+        });
+      },700);
+    }
+  }catch(error){
+    console.error('Sauvegarde du bloc-notes impossible',error);
+    status.textContent='Impossible de sauvegarder le bloc-notes sur cet appareil';
+    showToast(status.textContent,true);
+  }
+}
+
+async function savePersonalNotepad(){
+  const note=document.getElementById('syntheseNote');
+  const status=document.getElementById('noteStatus');
+  if(!note||!status||!currentUser?.id) return;
+  clearTimeout(personalNotepadSaveTimer);
+  try{
+    const content=note.value;
+    const updatedAt=savePersonalNotepadLocal(content);
+    personalNotepadLoadedFor=currentUser.id;
+    if(FIREBASE_ENABLED&&dbRemote){
+      await syncPersonalNotepad(content,updatedAt);
+      status.textContent='✓ Bloc-notes enregistré et synchronisé';
+    }else{
+      status.textContent='✓ Bloc-notes enregistré sur cet appareil';
+    }
+  }catch(error){
+    console.error('Enregistrement du bloc-notes impossible',error);
+    status.textContent='Enregistré sur cet appareil — synchronisation en ligne impossible';
+    showToast(status.textContent,true);
+  }
 }
 
 function clearSyntheseNote(){
@@ -1366,8 +1542,80 @@ function clearSyntheseNote(){
   if(!confirm('Effacer tout le contenu du bloc-notes ?')) return;
   note.value='';
   saveSyntheseNote();
-  document.getElementById('noteStatus').textContent='Bloc-notes effacé';
+  document.getElementById('noteStatus').textContent='Bloc-notes effacé et sauvegardé';
   note.focus();
+}
+
+function calculateNotepadExpression(){
+  const input=document.getElementById('notepadCalculatorExpression');
+  const result=document.getElementById('notepadCalculatorResult');
+  const insertButton=document.getElementById('notepadInsertResult');
+  const expression=input.value.replace(/,/g,'.').replace(/\s+/g,'');
+  const tokens=expression.match(/\d+(?:\.\d+)?|[()+\-*/]/g)||[];
+  if(!expression||tokens.join('')!==expression){
+    result.textContent='Saisissez un calcul valide (+, -, ×, ÷ et parenthèses).';
+    notepadLastCalculation=null;
+    insertButton.disabled=true;
+    return;
+  }
+  let position=0;
+  function parsePrimary(){
+    const token=tokens[position++];
+    if(token==='('){
+      const value=parseSum();
+      if(tokens[position++]!==')') throw new Error('Parenthèse manquante.');
+      return value;
+    }
+    const value=Number(token);
+    if(!Number.isFinite(value)) throw new Error('Nombre invalide.');
+    return value;
+  }
+  function parseUnary(){
+    if(tokens[position]==='+'){position++;return parseUnary();}
+    if(tokens[position]==='-'){position++;return -parseUnary();}
+    return parsePrimary();
+  }
+  function parseProduct(){
+    let value=parseUnary();
+    while(tokens[position]==='*'||tokens[position]==='/'){
+      const operator=tokens[position++];
+      const right=parseUnary();
+      if(operator==='/'&&right===0) throw new Error('Division par zéro impossible.');
+      value=operator==='*'?value*right:value/right;
+    }
+    return value;
+  }
+  function parseSum(){
+    let value=parseProduct();
+    while(tokens[position]==='+'||tokens[position]==='-'){
+      const operator=tokens[position++];
+      const right=parseProduct();
+      value=operator==='+'?value+right:value-right;
+    }
+    return value;
+  }
+  try{
+    if(expression.length>100) throw new Error('Calcul trop long.');
+    const value=parseSum();
+    if(position!==tokens.length||!Number.isFinite(value)) throw new Error('Calcul invalide.');
+    const formatted=Number(value.toPrecision(12)).toLocaleString('fr-FR');
+    notepadLastCalculation=`${input.value.trim()} = ${formatted}`;
+    result.textContent=notepadLastCalculation;
+    insertButton.disabled=false;
+  }catch(error){
+    result.textContent=error.message||'Calcul invalide.';
+    notepadLastCalculation=null;
+    insertButton.disabled=true;
+  }
+}
+
+function insertNotepadCalculation(){
+  if(!notepadLastCalculation) return;
+  const note=document.getElementById('syntheseNote');
+  const separator=note.value&&!note.value.endsWith('\n')?'\n':'';
+  note.value+=separator+notepadLastCalculation+'\n';
+  note.focus();
+  saveSyntheseNote();
 }
 
 function stopNoteDictation(){
@@ -1594,6 +1842,7 @@ function renderEntrees(){
 }
 
 async function addEntree(){
+  if(!ensureMainDataReady()) return;
   const de=document.getElementById('e_de').value, ds=document.getElementById('e_ds').value;
   let nbj=parseInt(document.getElementById('e_nbj').value)||null;
   if(!nbj && de && ds){
@@ -1625,6 +1874,7 @@ async function addEntree(){
 }
 
 async function delEntree(id){
+  if(!ensureMainDataReady()) return;
   if(!confirm('Supprimer cette entrée ?')) return;
   const entree = entrees.find(e=>e.id===id);
   if(FIREBASE_ENABLED) await deleteRemoteItem('entrees',entree?.id || id);
@@ -1705,6 +1955,7 @@ function renderSorties(){
 }
 
 async function addSortie(){
+  if(!ensureMainDataReady()) return;
   const receipt = await getReceiptFileData('s_receipt');
   const s={
     id:nextSid++,
@@ -1728,6 +1979,7 @@ async function addSortie(){
 }
 
 async function delSortie(id){
+  if(!ensureMainDataReady()) return;
   if(!confirm('Supprimer cette dépense ?')) return;
   if(FIREBASE_ENABLED) await deleteRemoteItem('sorties',id);
   sorties=sorties.filter(s=>s.id!==id); saveAndRefresh();
@@ -2135,6 +2387,7 @@ function exportAll(){
 
 function importJSON(){document.getElementById('fileInput').click();}
 function loadJSON(e){
+  if(!ensureMainDataReady()) return;
   const f=e.target.files[0]; if(!f) return;
   const r=new FileReader();
   r.onload=ev=>{
@@ -2196,6 +2449,7 @@ function updateMePreview(){
 }
 
 async function saveEditEntree(){
+  if(!ensureMainDataReady()) return;
   const e=entrees.find(x=>x.id===editEid);
   if(!e){showToast('Entrée introuvable',true);return;}
   const de=document.getElementById('me_de').value;
@@ -2261,6 +2515,7 @@ function updateMsPreview(){
 }
 
 async function saveEditSortie(){
+  if(!ensureMainDataReady()) return;
   const s=sorties.find(x=>x.id===editSid);
   if(!s){showToast('Dépense introuvable',true);return;}
   const desig=document.getElementById('ms_desig').value.trim();
@@ -2626,11 +2881,17 @@ async function startApp(){
     role,
     logement:profile?.logement||''
   };
-  sessionCountry=await getCurrentCountry();
-  await loadData();
+  void loadData().catch(error=>{
+    console.error('Synchronisation des données impossible',error);
+    showToast('⚠️ Impossible de synchroniser les données',true);
+  });
   document.getElementById('loginScreen').classList.add('hidden');
+  document.getElementById('lastSaved').textContent='☁️ Synchronisation des données…';
   applyRoleUI();
-  await recordActivity('Connexion');
+  void getCurrentCountry().then(country=>{
+    sessionCountry=country;
+    return recordActivity('Connexion');
+  });
 }
 
 async function getCurrentCountry(){
@@ -2786,24 +3047,26 @@ function toggleLoginPassword(){
 }
 
 // ════════════════ INIT ════════════════
-(async function initializeApp(){
-  trackUserActivity();
-  try{
-    initFirebase();
-    if(FIREBASE_ENABLED && authRemote.currentUser && !authRemote.currentUser.isAnonymous){
-      firebaseUser=authRemote.currentUser;
-      await startApp();
+document.addEventListener('DOMContentLoaded',()=>{
+  (async function initializeApp(){
+    trackUserActivity();
+    try{
+      initFirebase();
+      if(FIREBASE_ENABLED && authRemote.currentUser && !authRemote.currentUser.isAnonymous){
+        firebaseUser=authRemote.currentUser;
+        await startApp();
+      }
+    }catch(error){
+      console.error('Erreur de démarrage',error);
+      const errorBox=document.getElementById('loginError');
+      if(errorBox){
+        errorBox.textContent=error.message||'Impossible de charger votre profil utilisateur.';
+        errorBox.classList.add('show');
+      }
     }
-  }catch(error){
-    console.error('Erreur de démarrage',error);
-    const errorBox=document.getElementById('loginError');
-    if(errorBox){
-      errorBox.textContent=error.message||'Impossible de charger votre profil utilisateur.';
-      errorBox.classList.add('show');
-    }
-  }
-  renderSynthese();
-})();
+    renderSynthese();
+  })();
+});
 </script>
 </body>
 </html>
