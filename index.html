@@ -1287,6 +1287,9 @@ function switchTab(name){
   if(name==='exporter') renderExport();
   if(name==='adminActivity'){
     adminPanelUnlocked=false;
+    adminPanelPasswordRecord=null;
+    adminPanelPasswordRecordLoaded=false;
+    adminPanelPasswordLoadError=null;
     renderAdminPanel();
   }
 }
@@ -2326,6 +2329,10 @@ let currentUser = null;
 let sessionCountry = 'Inconnu';
 let activitySearchTimers = new WeakMap();
 let adminPanelUnlocked = false;
+let adminPanelPasswordRecord = null;
+let adminPanelPasswordRecordLoaded = false;
+let adminPanelPasswordLoading = false;
+let adminPanelPasswordLoadError = null;
 
 function addJournalEntry(action){
   if(!currentUser) return;
@@ -2361,12 +2368,35 @@ function renderAdminPanel(){
       <button class="btn btn-outline btn-sm" type="button" onclick="lockAdminPanel()">Verrouiller</button></div>`;
     return;
   }
-  let hasPassword=false;
-  try{ hasPassword=Boolean(localStorage.getItem('emm_admin_panel_password')); }
-  catch(error){ console.error('Lecture du verrou administrateur impossible',error); }
-  gate.innerHTML=hasPassword?`
+  if(!FIREBASE_ENABLED||!dbRemote){
+    gate.innerHTML='<p class="period-message error">Firebase est indisponible : impossible de vérifier le mot de passe administrateur partagé.</p>';
+    return;
+  }
+  if(adminPanelPasswordLoadError){
+    gate.innerHTML='<p class="period-message error" id="adminPasswordLoadError"></p><button class="btn btn-outline btn-sm" type="button" onclick="reloadAdminPanelPassword()">Réessayer</button>';
+    gate.querySelector('#adminPasswordLoadError').textContent='Impossible de charger le verrou administrateur partagé. Vérifiez la connexion et les règles Firestore.';
+    return;
+  }
+  if(!adminPanelPasswordRecordLoaded){
+    gate.innerHTML='<p class="period-message">Chargement du verrou administrateur partagé…</p>';
+    if(!adminPanelPasswordLoading){
+      adminPanelPasswordLoading=true;
+      loadAdminPanelPasswordRecord().then(record=>{
+        adminPanelPasswordRecord=record;
+        adminPanelPasswordRecordLoaded=true;
+      }).catch(error=>{
+        console.error('Lecture du verrou administrateur partagé impossible',error);
+        adminPanelPasswordLoadError=error;
+      }).finally(()=>{
+        adminPanelPasswordLoading=false;
+        renderAdminPanel();
+      });
+    }
+    return;
+  }
+  gate.innerHTML=adminPanelPasswordRecord?`
     <h3 class="card-title">🔐 Mot de passe administrateur</h3>
-    <p class="activity-notice">Saisissez le mot de passe local créé pour déverrouiller cet espace.</p>
+    <p class="activity-notice">Saisissez le mot de passe partagé enregistré pour déverrouiller cet espace.</p>
     <div class="form-grid">
       <div class="form-group">
         <label for="adminPanelPassword">Mot de passe</label>
@@ -2377,7 +2407,7 @@ function renderAdminPanel(){
     <p class="period-message error" id="adminPasswordStatus" aria-live="polite"></p>
   `:`
     <h3 class="card-title">🔐 Créer le mot de passe administrateur</h3>
-    <p class="activity-notice">Créez un mot de passe pour verrouiller l’affichage de l’espace sur ce navigateur. Ce verrou local ne remplace pas les règles de sécurité Firebase.</p>
+    <p class="activity-notice">Créez le mot de passe partagé pour l’espace administrateur. Il sera demandé depuis chaque navigateur. Ce verrou d’interface ne remplace pas les règles de sécurité Firebase.</p>
     <div class="form-grid">
       <div class="form-group">
         <label for="adminPanelPassword">Nouveau mot de passe (8 caractères minimum)</label>
@@ -2391,6 +2421,42 @@ function renderAdminPanel(){
     <div class="btn-row"><button class="btn btn-primary" type="button" onclick="createAdminPanelPassword()">Créer et déverrouiller</button></div>
     <p class="period-message error" id="adminPasswordStatus" aria-live="polite"></p>
   `;
+}
+
+async function loadAdminPanelPasswordRecord(){
+  const ref=dbRemote.collection('adminSettings').doc('adminPanelPassword');
+  const snapshot=await ref.get();
+  if(snapshot.exists){
+    const record=snapshot.data();
+    if(!record?.salt||!record?.hash) throw new Error('Le verrou partagé est invalide.');
+    return record;
+  }
+  let legacy=null;
+  try{
+    legacy=JSON.parse(localStorage.getItem('emm_admin_panel_password')||'null');
+  }catch(error){
+    throw new Error('L’ancien verrou local est illisible.');
+  }
+  if(!legacy) return null;
+  if(!legacy.salt||!legacy.hash) throw new Error('L’ancien verrou local est invalide.');
+  return dbRemote.runTransaction(async transaction=>{
+    const current=await transaction.get(ref);
+    if(current.exists) return current.data();
+    transaction.set(ref,{
+      ...legacy,
+      createdBy:currentUser.id,
+      createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+      migratedFromLocal:true
+    });
+    return legacy;
+  });
+}
+
+function reloadAdminPanelPassword(){
+  adminPanelPasswordRecord=null;
+  adminPanelPasswordRecordLoaded=false;
+  adminPanelPasswordLoadError=null;
+  renderAdminPanel();
 }
 
 async function hashAdminPanelPassword(password,salt){
@@ -2413,11 +2479,30 @@ async function createAdminPanelPassword(){
   if(password!==confirmation){status.textContent='Les mots de passe ne correspondent pas.';return;}
   try{
     const stored=await hashAdminPanelPassword(password);
-    localStorage.setItem('emm_admin_panel_password',JSON.stringify(stored));
+    const ref=dbRemote.collection('adminSettings').doc('adminPanelPassword');
+    await dbRemote.runTransaction(async transaction=>{
+      const snapshot=await transaction.get(ref);
+      if(snapshot.exists){
+        const error=new Error('Un mot de passe partagé a déjà été enregistré.');
+        error.code='admin-password-exists';
+        throw error;
+      }
+      transaction.set(ref,{
+        ...stored,
+        createdBy:currentUser.id,
+        createdAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+    });
+    adminPanelPasswordRecord=stored;
+    adminPanelPasswordRecordLoaded=true;
     adminPanelUnlocked=true;
     renderAdminPanel();
     loadAdminActivity();
   }catch(error){
+    if(error.code==='admin-password-exists'){
+      reloadAdminPanelPassword();
+      return;
+    }
     console.error('Création du mot de passe administrateur impossible',error);
     status.textContent=error.message||'Impossible de sauvegarder le mot de passe sur ce navigateur.';
   }
@@ -2427,8 +2512,8 @@ async function unlockAdminPanel(){
   if(currentUser?.role!=='admin') return;
   const status=document.getElementById('adminPasswordStatus');
   try{
-    const stored=JSON.parse(localStorage.getItem('emm_admin_panel_password')||'null');
-    if(!stored?.salt||!stored?.hash){renderAdminPanel();return;}
+    const stored=adminPanelPasswordRecord;
+    if(!stored?.salt||!stored?.hash){reloadAdminPanelPassword();return;}
     const candidate=await hashAdminPanelPassword(document.getElementById('adminPanelPassword').value,stored.salt);
     if(candidate.hash!==stored.hash){status.textContent='Mot de passe incorrect.';return;}
     adminPanelUnlocked=true;
